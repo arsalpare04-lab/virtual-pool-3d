@@ -37,3 +37,20 @@ docker build -t virtual-pool-3d . && docker run --rm -p 3000:3000 virtual-pool-3
 ```
 
 The Dockerfile does not use a build secret mount, for Railway compatibility. If the build machine uses a custom certificate authority for HTTPS package downloads, provide it another way, for example by setting `NODE_EXTRA_CA_CERTS`.
+
+## Android APK
+
+GitHub Actions builds the Android debug APK on pushes to `main`. Open [Build Android APK](https://github.com/arsalpare04-lab/virtual-pool-3d/actions/workflows/build-apk.yml), choose a successful run, and download the `virtual-pool-3d-debug` artifact. Extract `app-debug.apk` and install it on an Android device.
+
+To assemble locally, install Java 17, Android SDK Platform 34, and Android Build Tools 34.0.0. Set `JAVA_HOME` and `ANDROID_HOME`, then run from the repository root:
+
+```sh
+npm ci
+VITE_SERVER_URL=https://virtual-pool-3d-production.up.railway.app/ npm run build
+npx cap sync android
+(cd android && ./gradlew assembleDebug)
+```
+
+Gradle writes `android/app/build/outputs/apk/debug/app-debug.apk`. Install with Android's package installer or run `adb install -r android/app/build/outputs/apk/debug/app-debug.apk` on a connected test device.
+
+The app uses the configured `VITE_SERVER_URL` for online play and invite links. Android defaults to the Railway service above, and web defaults to the current site. Deploy the matching server version to enable Socket.IO requests from the Android WebView. Solo practice and local 1v1 run on the device.

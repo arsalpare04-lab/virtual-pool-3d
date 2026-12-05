@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { radius } from '../../../shared/physics/TableConfig.js';
+import { depth, radius, width } from '../../../shared/physics/TableConfig.js';
 import type { Aim } from '../../../shared/protocol/SocketEvents.js';
 
 export class CueStickMesh extends T.Group {
@@ -21,12 +21,19 @@ export class CueStickMesh extends T.Group {
   }
 
   point(cue: T.Vector3, aim: Aim) {
-    const angle = aim.aimAngle;
-    const distance = radius + .035 + aim.pullback * .31;
-    const elevation = aim.elevation * Math.PI / 180;
-    this.position.set(cue.x - Math.cos(angle) * distance, Math.max(.016, cue.y + aim.spinOffset.y * radius + distance * Math.sin(elevation)), cue.z - Math.sin(angle) * distance);
-    this.position.x -= Math.sin(angle) * aim.spinOffset.x * radius;
-    this.position.z += Math.cos(angle) * aim.spinOffset.x * radius;
-    this.quaternion.setFromUnitVectors(new T.Vector3(1, 0, 0), new T.Vector3(Math.cos(angle) * Math.cos(elevation), -Math.sin(elevation), Math.sin(angle) * Math.cos(elevation)));
+    const dx = Math.cos(aim.aimAngle), dz = Math.sin(aim.aimAngle);
+    const distance = radius + .019 + aim.pullback * .31;
+    const contactHeight = Math.max(.016, cue.y + aim.spinOffset.y * radius);
+    const railX = Math.abs(dx) < 1e-6 ? Infinity : (width / 2 + Math.sign(dx) * cue.x) / Math.abs(dx);
+    const railZ = Math.abs(dz) < 1e-6 ? Infinity : (depth / 2 + Math.sign(dz) * cue.z) / Math.abs(dz);
+    const railClearance = Math.min(.55, Math.atan2(.063 - contactHeight, Math.min(railX, railZ)));
+    const elevation = Math.max(aim.elevation * Math.PI / 180, railClearance);
+    const planDistance = distance * Math.cos(elevation);
+    this.position.set(
+      cue.x - dx * planDistance - dz * aim.spinOffset.x * radius,
+      contactHeight + distance * Math.sin(elevation),
+      cue.z - dz * planDistance + dx * aim.spinOffset.x * radius,
+    );
+    this.quaternion.setFromUnitVectors(new T.Vector3(1, 0, 0), new T.Vector3(dx * Math.cos(elevation), -Math.sin(elevation), dz * Math.cos(elevation)));
   }
 }

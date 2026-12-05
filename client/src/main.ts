@@ -4,7 +4,7 @@ import { step } from '../../shared/physics/TableConfig.js';
 import type { Aim, Snapshot } from '../../shared/protocol/SocketEvents.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { SceneManager } from './graphics/SceneManager.js';
-import { CueController } from './input/CueController.js';
+import { CueController, rackAimAngle } from './input/CueController.js';
 import { NetworkClient } from './network/NetworkClient.js';
 import { HUD, element, markup, type Mode } from './ui/HUD.js';
 import { LobbyModal } from './ui/LobbyModal.js';
@@ -29,7 +29,7 @@ function start() {
   let ready = true;
   let paused = false;
   let code = '';
-  const defaultAim = (): Aim => ({ aimAngle: 0, elevation: 0, spinOffset: { x: 0, y: 0 }, pullback: 0 });
+  const defaultAim = (): Aim => ({ aimAngle: rackAimAngle, elevation: 0, spinOffset: { x: 0, y: 0 }, pullback: 0 });
   let remoteAim = defaultAim();
   let accumulator = 0;
 
@@ -113,7 +113,9 @@ function start() {
     unlock: () => audio.unlock(),
   });
   document.addEventListener('pointerdown', () => audio.unlock(), { once: true });
-  bindTableControls(scene, scene.camera, audio, () => switchLocal(mode));
+  bindTableControls(scene, scene.camera, audio, () => {
+    if (mode !== 'online') { switchLocal(mode); lobby.close(); }
+  });
   apply(game);
 
   const invited = new URLSearchParams(location.search).get('room');
@@ -143,6 +145,7 @@ function start() {
     scene.showCue = !game.match.ballInHand && game.match.winner === null && !paused;
     scene.moving = game.moving;
     if (mode === 'online' && allowed() && !game.match.ballInHand) network.aim(scene.aim);
+    aim.updatePlacement();
     scene.render(delta);
     hud.update(game, mode, seat, ready, paused, code);
     requestAnimationFrame(update);

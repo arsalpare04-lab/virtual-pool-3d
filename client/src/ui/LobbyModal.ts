@@ -1,3 +1,4 @@
+import { serverOrigin } from '../network/NetworkClient.js';
 import { element, type Mode } from './HUD.js';
 
 export class LobbyModal {
@@ -6,6 +7,7 @@ export class LobbyModal {
 
   constructor(actions: { local: (mode: Mode) => void; create: () => void; join: (code: string) => void; leave: () => void }) {
     element('modes').addEventListener('click', () => this.open());
+    element('room-chip').addEventListener('click', () => this.open());
     element('close-lobby').addEventListener('click', () => this.close());
     this.dialog.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(button => {
       button.addEventListener('click', () => { actions.local(button.dataset.mode as Mode); this.close(); });
@@ -17,7 +19,7 @@ export class LobbyModal {
     });
     element('leave-room').addEventListener('click', () => { actions.leave(); this.room(''); this.status(''); });
     element('copy-invite').addEventListener('click', async () => {
-      const invite = new URL('/', location.href);
+      const invite = new URL('/', serverOrigin);
       invite.searchParams.set('room', this.code);
       try {
         await navigator.clipboard.writeText(invite.href);

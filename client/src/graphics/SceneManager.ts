@@ -6,6 +6,7 @@ import type { Aim } from '../../../shared/protocol/SocketEvents.js';
 import { BallMesh } from './BallMesh.js';
 import { TableMesh } from './TableMesh.js';
 import { CueStickMesh } from './CueStickMesh.js';
+import { PoolHall } from './PoolHall.js';
 import { CameraController } from './CameraController.js';
 export type Guide = 'Long' | 'Short' | 'Off';
 
@@ -20,23 +21,24 @@ export class SceneManager {
   guide: Guide = 'Long';
   showCue = true;
   moving = false;
+  placementPoint: { x: number; z: number } | undefined;
   private lost = false;
   private ray = new T.Raycaster();
   private plane = new T.Plane(new T.Vector3(0, 1, 0), 0);
-  private lines = new T.LineSegments(new T.BufferGeometry(), new T.LineDashedMaterial({ color: 0xe1f8ed, transparent: true, opacity: .78, dashSize: .027, gapSize: .016 }));
+  private lines = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ color: 0xf5ffe9, transparent: true, opacity: .88, side: T.DoubleSide }));
+  private placementMarker = new T.Mesh(new T.RingGeometry(radius, radius + .006, 40), new T.MeshBasicMaterial({ color: 0xffdea0, side: T.DoubleSide }));
   private ghost = new T.Mesh(new T.RingGeometry(radius - .0015, radius, 42), new T.MeshBasicMaterial({ color: 0xe6fbf4, transparent: true, opacity: .8, side: T.DoubleSide }));
   private focus = new T.Vector3();
-  private fastest = 0;
   private environment?: T.WebGLRenderTarget;
   private guideKey = '';
 
   constructor(readonly host: HTMLElement, onContext: (lost: boolean) => void) {
     this.renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.02;
     this.renderer.domElement.tabIndex = 0;
     this.renderer.domElement.setAttribute('aria-label', '3D billiards table');
     this.renderer.domElement.addEventListener('webglcontextlost', event => { event.preventDefault(); this.lost = true; onContext(true); });
@@ -55,25 +57,23 @@ export class SceneManager {
     };
     new ResizeObserver(resize).observe(host);
     resize();
-    this.scene.background = new T.Color(0x1b1718);
-    this.scene.fog = new T.FogExp2(0x1b1718, .105);
+    this.scene.background = new T.Color(0x161c1b);
+    this.scene.fog = new T.FogExp2(0x161c1b, .105);
     this.makeEnvironment();
-    this.scene.add(new T.HemisphereLight(0xdceafa, 0x5a3928, 1.15));
-    for (const x of [-.83, .83]) {
-      const light = new T.SpotLight(0xffebcc, 30, 8, .69, .68, 2);
-      light.position.set(x, 2.65, -.21);
+    this.scene.add(new T.HemisphereLight(0xbad5d5, 0x542e22, .83));
+    for (const x of [-.68, .68]) {
+      const light = new T.SpotLight(0xffead0, 20, 6, .73, .59, 2);
+      light.position.set(x, 1.78, 0);
       light.target.position.set(x * .66, 0, 0);
-      light.castShadow = true;
+      light.castShadow = x < 0;
       light.shadow.mapSize.set(1024, 1024);
       light.shadow.bias = -.00008;
       light.shadow.normalBias = .006;
       this.scene.add(light, light.target);
     }
-    const floor = new T.Mesh(new T.PlaneGeometry(60, 60), new T.MeshStandardMaterial({ color: 0x272020, roughness: .98 }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -.79;
-    floor.receiveShadow = true;
-    this.scene.add(floor, this.table, ...this.balls, this.cue, this.lines, this.ghost);
+    this.scene.add(new PoolHall(), this.table, ...this.balls, this.cue, this.lines, this.ghost, this.placementMarker);
+    this.placementMarker.rotation.x = -Math.PI / 2;
+    this.placementMarker.visible = false;
     this.ghost.rotation.x = -Math.PI / 2;
   }
 
@@ -102,7 +102,6 @@ export class SceneManager {
       ball.move(x, y, z, roll);
       ball.visible = true;
     });
-    this.fastest = best;
   }
 
   point(clientX: number, clientY: number) {
@@ -118,7 +117,10 @@ export class SceneManager {
     if (this.cue.visible) this.cue.point(cue.position, this.aim);
     this.lines.visible = this.ghost.visible = false;
     if (this.cue.visible && this.guide !== 'Off') this.updateGuide(cue.position);
-    this.camera.update(cue.position, this.aim.aimAngle, this.moving && this.fastest > .0003, this.focus, delta);
+    this.placementMarker.visible = this.placementPoint !== undefined;
+    if (this.placementPoint) this.placementMarker.position.set(this.placementPoint.x, .006, this.placementPoint.z);
+    this.camera.placement = !!this.placementPoint;
+    this.camera.update(cue.position, this.aim.aimAngle, this.moving, this.focus, delta);
     this.renderer.render(this.scene, this.camera.camera);
   }
 
@@ -147,20 +149,30 @@ export class SceneManager {
       hit = ball;
       distance = entry;
     }
-    const y = .004;
+    const y = .005;
     const x = start.x + dx * distance, z = start.z + dz * distance;
-    const points = [new T.Vector3(start.x, y, start.z), new T.Vector3(x, y, z)];
+    const vertices: number[] = [];
+    const line = (ax: number, az: number, bx: number, bz: number, halfWidth: number) => {
+      const length = Math.hypot(bx - ax, bz - az);
+      if (length < .001) return;
+      const nx = (bz - az) / length * halfWidth, nz = (ax - bx) / length * halfWidth;
+      vertices.push(
+        ax + nx, y, az + nz, ax - nx, y, az - nz, bx + nx, y, bz + nz,
+        bx + nx, y, bz + nz, ax - nx, y, az - nz, bx - nx, y, bz - nz,
+      );
+    };
+    line(start.x, start.z, x, z, .0038);
     this.ghost.position.set(x, y, z);
     this.ghost.visible = true;
     if (hit) {
       const normal = new T.Vector3(hit.position.x - x, 0, hit.position.z - z).normalize();
-      points.push(new T.Vector3(hit.position.x, y, hit.position.z), new T.Vector3(hit.position.x + normal.x * .24, y, hit.position.z + normal.z * .24));
+      line(hit.position.x, hit.position.z, hit.position.x + normal.x * .43, hit.position.z + normal.z * .43, .0034);
       const tangent = new T.Vector3(dx, 0, dz).addScaledVector(normal, -(dx * normal.x + dz * normal.z));
-      points.push(new T.Vector3(x, y, z), new T.Vector3(x + tangent.x * .28, y, z + tangent.z * .28));
+      line(x, z, x + tangent.x * .28, z + tangent.z * .28, .0024);
     }
     this.lines.geometry.dispose();
-    this.lines.geometry = new T.BufferGeometry().setFromPoints(points);
-    this.lines.computeLineDistances();
+    this.lines.geometry = new T.BufferGeometry();
+    this.lines.geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
     this.lines.visible = true;
   }
 }

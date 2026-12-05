@@ -10,7 +10,10 @@ const app = express();
 app.disable('x-powered-by');
 app.get('/healthz', (_request, response) => response.json({ ok: true }));
 const http = createServer(app);
-const io = new Server<ClientEvents, ServerEvents>(http, { maxHttpBufferSize: 4096 });
+const io = new Server<ClientEvents, ServerEvents>(http, {
+  maxHttpBufferSize: 4096,
+  cors: { origin: 'https://localhost', methods: ['GET', 'POST'] },
+});
 const rooms = new RoomManager(io);
 const root = fileURLToPath(new URL(process.env.POOL_DEV === '1' ? '../client/' : '../../../client/dist/', import.meta.url));
 if (process.env.POOL_DEV === '1') {

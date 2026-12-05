@@ -1,17 +1,20 @@
 import type { Aim } from '../../../shared/protocol/SocketEvents.js';
+import { depth, radius, width } from '../../../shared/physics/TableConfig.js';
 import type { Shot } from '../../../shared/physics/BilliardPhysics.js';
 import { element } from '../ui/HUD.js';
 import type { SceneManager } from '../graphics/SceneManager.js';
 
+export const rackAimAngle = .023;
+
 export class CueController {
-  private angle = 0;
+  private angle = rackAimAngle;
   private fine = 0;
   private elevation = 0;
   private spin = { x: 0, y: 0 };
   private pullback = 0;
   private power = .68;
 
-  constructor(scene: SceneManager, private hooks: {
+  constructor(private scene: SceneManager, private hooks: {
     allowed: () => boolean;
     placing: () => boolean;
     place: (x: number, z: number) => void;
@@ -21,10 +24,11 @@ export class CueController {
     const surface = scene.renderer.domElement;
     const fine = element<HTMLInputElement>('fine');
     fine.addEventListener('input', () => { this.fine = Number(fine.value) * .001; });
-    element<HTMLInputElement>('elevation').addEventListener('input', event => {
-      this.elevation = Number((event.target as HTMLInputElement).value);
-      element('degrees').textContent = `${this.elevation}°`;
+    this.bindElevation();
+    document.querySelectorAll<HTMLButtonElement>('[data-cue-move]').forEach(button => {
+      button.addEventListener('click', () => this.nudge(button.dataset.cueMove ?? ''));
     });
+    this.updatePower();
     element('shoot').addEventListener('click', () => this.shoot(this.power));
     surface.addEventListener('contextmenu', event => event.preventDefault());
     surface.addEventListener('wheel', event => {
@@ -70,11 +74,8 @@ export class CueController {
     });
     surface.addEventListener('lostpointercapture', () => { drag = undefined; });
     surface.addEventListener('keydown', event => {
-      if (hooks.placing()) return;
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        event.preventDefault();
-        this.angle += (event.key === 'ArrowLeft' ? 1 : -1) * (event.shiftKey ? .003 : .03);
-      }
+      const direction = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'center' }[event.key];
+      if (direction) { event.preventDefault(); this.nudge(direction, event.shiftKey); }
       if (event.code === 'Space') { event.preventDefault(); this.shoot(this.power); }
     });
     this.bindSpin();
@@ -87,13 +88,86 @@ export class CueController {
   }
 
   reset() {
-    this.angle = this.fine = this.elevation = this.pullback = 0;
+    this.angle = rackAimAngle;
+    this.fine = this.pullback = 0;
+    this.setElevation(0);
+    this.scene.placementPoint = undefined;
     this.power = .68;
     this.setSpin(0, 0);
     element<HTMLInputElement>('fine').value = '0';
-    element<HTMLInputElement>('elevation').value = '0';
-    element('degrees').textContent = '0°';
+    this.updatePower();
     element('stroke').style.setProperty('--pull', '0');
+  }
+
+  updatePlacement() {
+    if (this.hooks.placing()) this.scene.placementPoint ??= { x: -.68, z: 0 };
+    else this.scene.placementPoint = undefined;
+  }
+
+  private nudge(direction: string, precision = false) {
+    if (!this.hooks.allowed()) return;
+    if (this.hooks.placing()) {
+      this.updatePlacement();
+      const point = this.scene.placementPoint!;
+      const distance = precision ? .015 : .045;
+      if (direction === 'center') { this.hooks.place(point.x, point.z); return; }
+      if (direction === 'left' || direction === 'right') {
+        point.x = Math.max(radius - width / 2, Math.min(width / 2 - radius, point.x + (direction === 'left' ? -distance : distance)));
+      }
+      if (direction === 'up' || direction === 'down') {
+        point.z = Math.max(radius - depth / 2, Math.min(depth / 2 - radius, point.z + (direction === 'up' ? -distance : distance)));
+      }
+    } else if (direction === 'left' || direction === 'right') {
+      this.angle += (direction === 'left' ? -1 : 1) * (precision ? .001 : .005);
+    } else if (direction === 'up' || direction === 'down') {
+      this.power = Math.min(1, Math.max(.035, this.power + (direction === 'up' ? .055 : -.055)));
+      this.updatePower();
+    }
+  }
+
+  private updatePower(power = this.power) {
+    element('fine-gauge').style.setProperty('--power', String(power));
+    const shoot = element('shoot');
+    const label = `Shoot at ${Math.round(this.power * 100)}% power`;
+    shoot.title = label;
+    shoot.setAttribute('aria-label', label);
+  }
+
+  private setElevation(value: number) {
+    this.elevation = Math.round(Math.max(0, Math.min(45, value)));
+    element('elevation').setAttribute('aria-valuenow', String(this.elevation));
+    element('degrees').textContent = `${this.elevation}°`;
+    document.getElementById('elevation-needle')?.setAttribute('transform', `rotate(${-2 * this.elevation} 13 75)`);
+  }
+
+  private bindElevation() {
+    const arc = element('elevation');
+    const available = () => this.hooks.allowed() && !this.hooks.placing();
+    const drag = (event: PointerEvent) => {
+      const rect = arc.getBoundingClientRect();
+      const x = (event.clientX - rect.x) * 90 / rect.width - 13;
+      const y = 75 - (event.clientY - rect.y) * 86 / rect.height;
+      this.setElevation(Math.atan2(Math.max(0, y), Math.max(0, x)) * 90 / Math.PI);
+    };
+    arc.addEventListener('pointerdown', event => {
+      if (!available() || event.button !== 0) return;
+      arc.setPointerCapture(event.pointerId);
+      drag(event);
+    });
+    arc.addEventListener('pointermove', event => {
+      if (available() && arc.hasPointerCapture(event.pointerId)) drag(event);
+    });
+    arc.addEventListener('keydown', event => {
+      if (!available()) return;
+      const value = {
+        ArrowUp: this.elevation + 1, ArrowRight: this.elevation + 1,
+        ArrowDown: this.elevation - 1, ArrowLeft: this.elevation - 1,
+        Home: 0, End: 45,
+      }[event.key];
+      if (value === undefined) return;
+      event.preventDefault();
+      this.setElevation(value);
+    });
   }
 
   private shoot(power: number) {
@@ -110,7 +184,10 @@ export class CueController {
     tip.style.left = `${50 + this.spin.x * 50}%`;
     tip.style.top = `${50 - this.spin.y * 50}%`;
     const text = [this.spin.x > .15 ? 'Right' : this.spin.x < -.15 ? 'Left' : '', this.spin.y > .15 ? 'Follow' : this.spin.y < -.15 ? 'Draw' : ''].filter(Boolean);
-    element('spin-status').textContent = text.join(' · ') || 'Center tip';
+    const label = `Cue ball English: ${text.join(', ') || 'center tip'}`;
+    const pad = element('spin');
+    pad.setAttribute('aria-label', label);
+    pad.title = label;
   }
 
   private bindSpin() {
@@ -143,6 +220,7 @@ export class CueController {
       stroke = undefined;
       this.pullback = 0;
       meter.style.setProperty('--pull', '0');
+      this.updatePower();
     };
     zone.addEventListener('pointermove', event => {
       if (!stroke || event.pointerId !== stroke.id) return;
@@ -155,12 +233,13 @@ export class CueController {
       stroke.time = event.timeStamp;
       this.pullback = Math.min(1, Math.max(0, offset / range));
       meter.style.setProperty('--pull', String(this.pullback));
+      this.updatePower(Math.min(1, stroke.peak / range));
       if (offset <= 2 && stroke.peak >= 10 && stroke.velocity > .05) {
         this.power = Math.min(1, Math.max(.035, stroke.peak / range * (.29 + Math.min(stroke.velocity, 2.8) * .38)));
         this.shoot(this.power);
         reset();
       }
     });
-    zone.addEventListener('lostpointercapture', reset);
+    zone.addEventListener('lostpointercapture', event => { if (stroke?.id === event.pointerId) reset(); });
   }
 }

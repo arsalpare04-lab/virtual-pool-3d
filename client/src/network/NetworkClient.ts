@@ -1,11 +1,17 @@
+import { Capacitor } from '@capacitor/core';
 import { io, type Socket } from 'socket.io-client';
 import type { Aim, ClientEvents, RoomState, ServerEvents } from '../../../shared/protocol/SocketEvents.js';
 import type { Shot } from '../../../shared/physics/BilliardPhysics.js';
 
+const androidServer = 'https://virtual-pool-3d-production.up.railway.app/';
+export const serverOrigin = new URL(
+  import.meta.env.VITE_SERVER_URL?.trim() || (Capacitor.isNativePlatform() ? androidServer : window.location.origin),
+  window.location.origin,
+).origin;
 const storage = 'pool-private-room';
 
 export class NetworkClient {
-  private socket: Socket<ServerEvents, ClientEvents> = io({ autoConnect: false, reconnectionDelayMax: 1800 });
+  private socket: Socket<ServerEvents, ClientEvents> = io(serverOrigin, { autoConnect: false, reconnectionDelayMax: 1800 });
   private lastAim = -Infinity;
   private active?: { code: string; token: string };
   private pending?: () => void;

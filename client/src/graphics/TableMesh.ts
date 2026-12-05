@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { depth, pockets, width } from '../../../shared/physics/TableConfig.js';
 
-function grain(kind: 'felt' | 'wood') {
+export function grain(kind: 'felt' | 'wood') {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
   const context = canvas.getContext('2d')!;
@@ -26,13 +26,13 @@ function grain(kind: 'felt' | 'wood') {
 }
 
 export class TableMesh extends T.Group {
-  private felt = new T.MeshStandardMaterial({ color: 0x317e9c, map: grain('felt'), roughness: .93 });
-  private cushion = new T.MeshStandardMaterial({ color: 0x214e64, roughness: .85 });
+  private felt = new T.MeshStandardMaterial({ color: 0x12452e, map: grain('felt'), roughness: .93 });
+  private cushion = new T.MeshStandardMaterial({ color: 0x133a28, roughness: .85 });
 
   constructor() {
     super();
     const wood = new T.MeshPhysicalMaterial({ map: grain('wood'), roughness: .39, clearcoat: .3 });
-    const frame = new T.MeshStandardMaterial({ color: 0x261816, roughness: .66 });
+    const frame = new T.MeshStandardMaterial({ color: 0x241c1b, roughness: .66 });
     const brass = new T.MeshStandardMaterial({ color: 0xaf8953, roughness: .34, metalness: .65 });
     const dark = new T.MeshStandardMaterial({ color: 0x120e0d, roughness: .96 });
     const leather = new T.MeshStandardMaterial({ color: 0x45302a, roughness: .64 });
@@ -123,7 +123,7 @@ export class TableMesh extends T.Group {
   }
 
   setFelt(green: boolean) {
-    this.felt.color.setHex(green ? 0x338563 : 0x317e9c);
-    this.cushion.color.setHex(green ? 0x22573f : 0x214e64);
+    this.felt.color.setHex(green ? 0x12452e : 0x317e9c);
+    this.cushion.color.setHex(green ? 0x133a28 : 0x214e64);
   }
 }

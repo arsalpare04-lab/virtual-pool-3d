@@ -3,6 +3,7 @@ import type { Server, Socket } from 'socket.io';
 import { validShot } from '../shared/physics/BilliardPhysics.js';
 import { step } from '../shared/physics/TableConfig.js';
 import type { Ack, Aim, ClientEvents, ServerEvents } from '../shared/protocol/SocketEvents.js';
+import { defaultMatch, validMatchOptions, type MatchOptions } from '../shared/rules/MatchOptions.js';
 import { GameSession } from './GameSession.js';
 
 type Peer = Socket<ClientEvents, ServerEvents>;
@@ -72,14 +73,28 @@ export class RoomManager {
       ack(cb, true);
     };
     const lookup = (code: unknown) => typeof code === 'string' && /^[A-Z2-9]{6}$/i.test(code) ? this.rooms.get(code.toUpperCase()) : undefined;
-    socket.on('create_room', cb => {
+    const create = (options: MatchOptions, cb: Ack, callRequired: boolean) => {
       if (this.rooms.size >= 1000) return ack(cb, false, 'Room capacity reached');
       let code: string;
       do { code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join(''); }
       while (this.rooms.has(code));
-      const room = { code, players: [this.player()], game: new GameSession(), touched: Date.now() };
+      const room = { code, players: [this.player()], game: new GameSession(false, options, callRequired), touched: Date.now() };
       this.rooms.set(code, room);
       enter(room, 0, cb);
+    };
+    socket.on('create_room', cb => create(defaultMatch, cb, false));
+    socket.on('create_match', (options, cb) => {
+      if (!validMatchOptions(options)) return ack(cb, false, 'Choose a valid match format and race length');
+      create(options, cb, true);
+    });
+    socket.on('next_rack', (rack, cb) => {
+      const room = this.membership.get(socket.id)?.room;
+      if (!room || room.players.length !== 2 || !room.players.every(p => p.socket) || !room.game.startNextRack(rack)) {
+        return ack(cb, false, 'Next rack unavailable');
+      }
+      room.touched = Date.now();
+      this.notify(room);
+      ack(cb, true);
     });
     socket.on('join_room', (code, cb) => {
       const room = lookup(code);
@@ -104,7 +119,7 @@ export class RoomManager {
       if (!entry) return;
       const { room, seat } = entry;
       if (room.players.length === 2 && room.players.every(player => player.socket)
-        && room.game.match.turn === seat && room.game.match.winner === null && !room.game.physics.moving) return entry;
+        && room.game.match.turn === seat && room.game.match.winner === null && room.game.match.rackWinner === null && !room.game.physics.moving) return entry;
     };
 
     socket.on('aim_update', (aim: Aim) => {
@@ -123,12 +138,16 @@ export class RoomManager {
       const entry = playable();
       if (!entry || !validShot(shot) || !entry.room.game.shoot(entry.seat, shot)) return ack(cb, false, 'Shot unavailable');
       entry.room.touched = Date.now();
-      entry.room.players.forEach(player => player.socket?.emit('shot_started', shot.power));
+      const pocket = entry.room.game.calledPocket;
+      entry.room.players.forEach(player => {
+        if (pocket === undefined) player.socket?.emit('shot_started', shot.power);
+        else player.socket?.emit('shot_started', shot.power, pocket);
+      });
       ack(cb, true);
     });
     socket.on('place_cue', (point, cb) => {
       const entry = playable();
-      if (!entry || !point || !entry.room.game.place(entry.seat, point.x, point.z)) return ack(cb, false, 'Choose a clear spot on the felt');
+      if (!entry || !point || !entry.room.game.place(entry.seat, point.x, point.z)) return ack(cb, false, entry?.room.game.match.behindHeadString ? 'Choose a clear spot behind the head string' : 'Choose a clear spot on the felt');
       this.notify(entry.room);
       ack(cb, true);
     });

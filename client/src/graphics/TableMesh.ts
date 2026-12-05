@@ -35,6 +35,7 @@ export class TableMesh extends T.Group {
     const frame = new T.MeshStandardMaterial({ color: 0x241c1b, roughness: .66 });
     const brass = new T.MeshStandardMaterial({ color: 0xaf8953, roughness: .34, metalness: .65 });
     const dark = new T.MeshStandardMaterial({ color: 0x120e0d, roughness: .96 });
+    const chrome = new T.MeshStandardMaterial({ color: 0xb8c1c2, roughness: .27, metalness: .83 });
     const leather = new T.MeshStandardMaterial({ color: 0x45302a, roughness: .64 });
 
     const box = (w: number, h: number, d: number, x: number, y: number, z: number, material: T.Material) => {
@@ -112,6 +113,10 @@ export class TableMesh extends T.Group {
       rim.rotation.x = -Math.PI / 2;
       rim.position.set(x, .012, z);
       this.add(rim);
+      const lip = new T.Mesh(new T.TorusGeometry(x === 0 ? .071 : .077, .0035, 8, 36), chrome);
+      lip.rotation.x = rim.rotation.x;
+      lip.position.set(x, .018, z);
+      this.add(lip);
       const cup = new T.Mesh(new T.CylinderGeometry(x === 0 ? .063 : .069, .046, .04, 32), dark);
       cup.position.set(x, -.023, z);
       this.add(cup);

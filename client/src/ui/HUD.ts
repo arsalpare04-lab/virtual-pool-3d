@@ -1,3 +1,5 @@
+import { pocketNames } from '../../../shared/physics/TableConfig.js';
+import { objectCount } from '../../../shared/rules/MatchOptions.js';
 import type { Snapshot } from '../../../shared/protocol/SocketEvents.js';
 import { ballColors } from '../graphics/BallMesh.js';
 
@@ -24,15 +26,23 @@ export function markup() {
       <div id="scene"></div>
       <section class="match-hud" aria-label="Match status">
         <div class="scoreboard">
-          <div class="player active" id="player-0"><span class="seat">1</span><strong id="name-0">Player 1</strong><small id="group-0">Practice</small><output id="score-0" aria-label="Player 1 pocketed balls">0</output></div>
-          <div class="player" id="player-1" hidden><span class="seat">2</span><strong id="name-1">Player 2</strong><small id="group-1">Open table</small><output id="score-1" aria-label="Player 2 pocketed balls">0</output></div>
+          <div class="player active" id="player-0"><span class="seat">1</span><strong id="name-0">Player 1</strong><small id="group-0">Practice</small><output id="score-0" aria-label="Player 1 racks won">0</output></div>
+          <div class="player" id="player-1" hidden><span class="seat">2</span><strong id="name-1">Player 2</strong><small id="group-1">Open table</small><output id="score-1" aria-label="Player 2 racks won">0</output></div>
         </div>
         <div class="ball-tray" id="ball-tray" aria-label="Object balls"></div>
         <div class="match-line">
           <span id="mode-label" class="badge">Solo practice</span>
+          <span id="rules-label" class="badge">8-ball</span>
           <span id="status" role="status">Break shot</span>
           <button id="room-chip" class="badge" type="button" aria-label="Open room invitation" hidden></button>
         </div>
+        <section id="call-controls" class="call-controls" aria-label="Call the 8-ball pocket" hidden>
+          <button id="call-pocket" type="button" aria-expanded="false">Call 8-ball pocket</button>
+          <div id="pocket-picker" class="pocket-picker" role="group" aria-label="Pockets viewed from the head of the table" hidden>
+            ${[0, 2, 4, 1, 3, 5].map(pocket => `<button data-pocket="${pocket}" aria-label="${pocketNames[pocket]}" aria-pressed="false" title="${pocketNames[pocket]}">${pocket + 1}</button>`).join('')}
+          </div>
+        </section>
+        <button id="next-rack" type="button" class="accent next-rack" hidden>Rack next game</button>
       </section>
 
       <aside class="stroke-hud" aria-label="Cue controls">
@@ -82,6 +92,15 @@ export function markup() {
         <div>
           <section aria-labelledby="modes-title">
             <h2 id="modes-title">Game modes</h2>
+            <div class="match-options">
+              <label>Game <select id="match-format">
+                <option value="8-ball">8-ball</option><option value="9-ball">9-ball</option><option value="6-ball">6-ball</option>
+              </select></label>
+              <label>Race to <select id="match-race">
+                <option value="1">1</option><option value="3">3</option><option value="5">5</option>
+              </select></label>
+              <label class="scratch-option"><input id="kitchen-on-scratch" type="checkbox" checked> Behind head string on break scratch</label>
+            </div>
             <div class="mode-options">
               <button data-mode="solo"><strong>Solo practice</strong></button>
               <button data-mode="local"><strong>Local 1v1</strong><small>Pass &amp; Play</small></button>
@@ -99,7 +118,7 @@ export function markup() {
         </div>
         <section class="settings" aria-label="Settings">
           <h2>Settings</h2>
-          <label>Camera<select id="camera"><option value="pov">Cue view</option><option value="overhead">Overhead</option><option value="follow">Shot follow</option><option value="orbit">Free orbit</option></select></label>
+          <label>Camera<select id="camera"><option value="pov">Cue view</option><option value="overhead2d">Overhead 2D</option><option value="overhead">Overhead 3D</option><option value="follow">Shot follow</option><option value="orbit">Free orbit</option></select></label>
           <button id="guide"><span>Aim guide</span><small id="guide-label">Long</small></button>
           <button id="felt"><span>Table felt</span><small id="felt-label">Green</small></button>
           <button id="sound" aria-pressed="false"><span>Sound</span><small id="sound-label">On</small></button>
@@ -129,20 +148,30 @@ export class HUD {
     element('ball-tray').append(...this.balls);
   }
 
-  update(game: Snapshot, mode: Mode, seat: number, ready: boolean, paused: boolean, code: string) {
+  showPockets(open: boolean) {
+    element('pocket-picker').hidden = !open;
+    element('call-pocket').setAttribute('aria-expanded', String(open));
+  }
+
+  update(game: Snapshot, mode: Mode, seat: number, ready: boolean, paused: boolean, code: string, canCall: boolean, calledPocket: number | undefined) {
     const pocketed = this.balls.map((_, index) => game.frame[(index + 1) * 3] === 32767);
-    const key = JSON.stringify([game.match, pocketed, game.moving, mode, seat, ready, paused, code]);
+    const key = JSON.stringify([game.match, pocketed, game.moving, mode, seat, ready, paused, code, canCall, calledPocket]);
     if (this.last === key) return;
     this.last = key;
     const { match } = game;
+    const { format, race } = match.options;
+    const count = objectCount[format];
     element('mode-label').textContent = modeLabel[mode];
-    const text = match.winner !== null ? (mode === 'online' ? (match.winner === seat ? 'You win' : 'Friend wins') : `Player ${match.winner + 1} wins`)
+    element('rules-label').textContent = mode === 'solo' ? format : `${format} · Race to ${race} · Rack ${match.rack}`;
+    const name = (player: number) => mode === 'online' ? (seat === player ? 'You' : 'Friend') : `Player ${player + 1}`;
+    const text = match.winner !== null ? `${name(match.winner)} ${match.winner === seat && mode === 'online' ? 'win' : 'wins'} the match`
       : paused ? 'Reconnecting…'
         : !ready ? 'Waiting for friend'
-          : game.moving ? 'Shot in play'
-            : match.ballInHand ? `${match.message} · Ball in hand` : match.message;
+          : game.moving ? (calledPocket === undefined ? 'Shot in play' : `8-ball called · ${pocketNames[calledPocket]}`)
+            : match.rackWinner !== null ? `${name(match.rackWinner)} · Rack won`
+              : match.ballInHand ? `${match.message} · Ball in hand` : match.message;
     element('status').textContent = text;
-    const cueAllowed = match.winner === null && ready && !paused && !game.moving && (mode !== 'online' || seat === match.turn);
+    const cueAllowed = match.winner === null && match.rackWinner === null && ready && !paused && !game.moving && (mode !== 'online' || seat === match.turn);
     for (const id of ['shoot', 'stroke', 'fine', 'spin']) {
       element<HTMLButtonElement>(id).disabled = !cueAllowed || match.ballInHand;
     }
@@ -153,12 +182,27 @@ export class HUD {
       button.disabled = !cueAllowed || (button.dataset.cueMove === 'center' && !match.ballInHand);
     });
     element<HTMLButtonElement>('reset').disabled = mode === 'online';
+    const next = element<HTMLButtonElement>('next-rack');
+    next.hidden = match.rackWinner === null || match.winner !== null;
+    next.disabled = !ready || paused;
+    element('call-controls').hidden = !canCall;
+    if (!canCall) this.showPockets(false);
+    const call = element('call-pocket');
+    call.textContent = calledPocket === undefined ? 'Call 8-ball pocket' : `8-ball: ${pocketNames[calledPocket]}`;
+    element('pocket-picker').querySelectorAll<HTMLButtonElement>('[data-pocket]').forEach(button => {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.pocket) === calledPocket));
+    });
     element('hint').textContent = cueAllowed
-      ? (match.ballInHand ? 'Tap the felt, or move with the pad and confirm' : 'Drag to aim · Pull down, then push up')
-      : game.moving ? '' : match.winner !== null ? match.message : !ready ? 'Invite a friend to start' : paused ? 'Waiting for connection' : 'Opponent’s turn';
+      ? (match.behindHeadString ? 'Place the cue ball behind the head string'
+        : match.ballInHand ? 'Tap the felt, or move with the pad and confirm'
+          : canCall && calledPocket === undefined ? 'Choose a pocket for the 8-ball' : 'Drag to aim · Pull down, then push up')
+      : game.moving ? '' : match.winner !== null || match.rackWinner !== null ? match.message : !ready ? 'Invite a friend to start' : paused ? 'Waiting for connection' : 'Opponent’s turn';
     element('room-chip').hidden = !code;
     element('room-chip').textContent = code && `Room ${code}`;
+    const lowest = format === '8-ball' || mode === 'solo' ? -1 : pocketed.findIndex((down, index) => !down && index < count);
     this.balls.forEach((ball, index) => {
+      ball.hidden = index >= count;
+      ball.classList.toggle('target-ball', index === lowest);
       ball.classList.toggle('pocketed', pocketed[index]);
       ball.title = `Ball ${index + 1}, ${pocketed[index] ? 'pocketed' : 'on table'}`;
       ball.setAttribute('aria-label', ball.title);
@@ -166,11 +210,12 @@ export class HUD {
     for (const i of [0, 1]) {
       element(`player-${i}`).classList.toggle('active', match.winner === null && match.turn === i);
       element(`player-${i}`).hidden = mode === 'solo' && i === 1;
-      element(`name-${i}`).textContent = mode === 'online' ? (seat === i ? 'You' : 'Friend') : `Player ${i + 1}`;
+      element(`name-${i}`).textContent = name(i);
       const group = match.groups[i];
-      element(`group-${i}`).textContent = group ?? (mode === 'solo' ? 'Practice' : 'Open');
-      const score = pocketed.filter((down, index) => down && (mode === 'solo' || (group === 'solids' && index < 7) || (group === 'stripes' && index > 7))).length;
-      element(`score-${i}`).textContent = String(score);
+      element(`group-${i}`).textContent = group ?? (mode === 'solo' ? 'Pocketed' : format === '8-ball' ? 'Open' : '');
+      const score = element(`score-${i}`);
+      score.setAttribute('aria-label', mode === 'solo' ? 'Pocketed balls' : `${name(i)} racks won`);
+      score.textContent = String(mode === 'solo' ? pocketed.slice(0, count).filter(Boolean).length : match.score[i]);
     }
   }
 

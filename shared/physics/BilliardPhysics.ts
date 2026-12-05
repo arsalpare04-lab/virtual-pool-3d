@@ -1,9 +1,10 @@
+import type { Format } from '../rules/MatchOptions.js';
 import { depth, jawRadius, maxSimulationSeconds, pocketJaws, pockets, radius, step, width } from './TableConfig.js';
 import { clamp } from './Vector3.js';
 
-export interface Shot { aimAngle: number; power: number; elevation: number; spinOffset: { x: number; y: number } }
+export interface Shot { aimAngle: number; power: number; elevation: number; spinOffset: { x: number; y: number }; calledPocket?: number }
 export interface Ball { id: number; x: number; z: number; y: number; active: boolean; vx: number; vz: number; vy: number; side: number; roll: number }
-export interface ShotReport { first: number | null; pocketed: number[]; rails: number[]; breakRails: number[] }
+export interface ShotReport { first: number | null; pocketed: number[]; rails: number[]; breakRails: number[]; pocketByBall: Partial<Record<number, number>> }
 export interface Impact { kind: 'ball' | 'rail' | 'pocket'; speed: number }
 export type Frame = number[];
 
@@ -13,28 +14,49 @@ export function validShot(value: unknown): value is Shot {
   return Number.isFinite(shot.aimAngle) && Number.isFinite(shot.power) && shot.power >= .02 && shot.power <= 1
     && Number.isFinite(shot.elevation) && shot.elevation >= 0 && shot.elevation <= 45
     && !!shot.spinOffset && Number.isFinite(shot.spinOffset.x) && Number.isFinite(shot.spinOffset.y)
-    && Math.hypot(shot.spinOffset.x, shot.spinOffset.y) <= .85;
+    && Math.hypot(shot.spinOffset.x, shot.spinOffset.y) <= .85
+    && (shot.calledPocket === undefined || (Number.isInteger(shot.calledPocket) && shot.calledPocket >= 0 && shot.calledPocket < pockets.length));
 }
 
 function makeBall(id: number, x: number, z: number): Ball {
   return { id, x, z, y: 0, active: true, vx: 0, vz: 0, vy: 0, side: 0, roll: 0 };
 }
 
+const racks = {
+  '8-ball': [[1], [10, 3], [4, 8, 12], [14, 6, 13, 9], [7, 2, 11, 5, 15]],
+  '9-ball': [[1], [2, 3], [4, 9, 5], [6, 7], [8]],
+  '6-ball': [[1], [4, 6], [3, 2, 5]],
+} satisfies Record<Format, number[][]>;
+
 export class BilliardPhysics {
   balls = [makeBall(0, -.68, 0)];
-  report: ShotReport = { first: null, pocketed: [], rails: [], breakRails: [] };
+  report: ShotReport = { first: null, pocketed: [], rails: [], breakRails: [], pocketByBall: {} };
   impacts: Impact[] = [];
   moving = false;
   ticks = 0;
-  constructor() {
-    const order = [1, 10, 3, 4, 8, 12, 14, 6, 13, 9, 7, 2, 11, 5, 15];
-    for (let row = 0, i = 0; row < 5; row++) {
-      for (let column = 0; column <= row; column++) {
-        this.balls.push(makeBall(order[i++], .52 + row * radius * 1.75, (2 * column - row) * radius * 1.01));
-      }
-    }
-    this.balls.sort((a, b) => a.id - b.id);
+  constructor(format: Format = '8-ball') {
+    this.balls = Array.from({ length: 16 }, (_, id) => ({ ...makeBall(id, 0, 0), active: false }));
+    this.balls[0] = makeBall(0, -.68, 0);
+    racks[format].forEach((row, i) => {
+      row.forEach((id, column) => {
+        this.balls[id] = makeBall(id, .52 + i * radius * 1.75, (2 * column - row.length + 1) * radius * 1.01);
+      });
+    });
   }
+
+  spot(id: number) {
+    const others = this.balls.filter(ball => ball.active && ball.id !== id);
+    const clear = (x: number, z: number) => others.every(ball => Math.hypot(ball.x - x, ball.z - z) >= 2 * radius)
+      && pockets.every(pocket => Math.hypot(x - pocket.x, z - pocket.z) >= .08);
+    const spot = .52;
+    for (let x = spot; x <= width / 2 - radius; x += .008) {
+      if (clear(x, 0)) { this.balls[id] = makeBall(id, x, 0); return; }
+    }
+    for (let x = spot - .008; x >= radius - width / 2; x -= .008) {
+      if (clear(x, 0)) { this.balls[id] = makeBall(id, x, 0); return; }
+    }
+  }
+
   frame(): Frame {
     return this.balls.flatMap(b => [b.active ? Math.round(b.x * 10000) : 32767, Math.round(b.z * 10000), Math.round(b.y * 10000)]);
   }
@@ -56,7 +78,7 @@ export class BilliardPhysics {
     cue.vy = speed * Math.sin(elevation) * .43;
     cue.side = shot.spinOffset.x * speed * (.2 + elevation * 2);
     cue.roll = shot.spinOffset.y * speed;
-    this.report = { first: null, pocketed: [], rails: [], breakRails: [] };
+    this.report = { first: null, pocketed: [], rails: [], breakRails: [], pocketByBall: {} };
     this.ticks = 0;
     this.moving = true;
     return true;
@@ -76,9 +98,11 @@ export class BilliardPhysics {
       b.y = Math.max(0, clamp(b.y, 0, 2) + b.vy * step);
       if (b.y > 0) b.vy -= 9.81 * step;
       else b.vy = 0;
-      if (b.y < radius && pockets.some(p => Math.hypot(b.x - p.x, b.z - p.z) < (p.x === 0 ? .065 : .077))) {
+      const pocket = b.y >= radius ? -1 : pockets.findIndex(p => Math.hypot(b.x - p.x, b.z - p.z) < (p.x === 0 ? .065 : .077));
+      if (pocket >= 0) {
         b.active = false;
         this.report.pocketed.push(b.id);
+        this.report.pocketByBall[b.id] = pocket;
         this.impacts.push({kind: 'pocket', speed: Math.hypot(b.vx, b.vz)});
         continue;
       }

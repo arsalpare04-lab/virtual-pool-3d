@@ -174,3 +174,20 @@ dialog h2 small { margin-left: 6px; font-weight: 400; }
   .player { gap: .25em; }
   .scoreboard { min-width: 124px; }
 }
+
+.match-options { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 10px; }
+.match-options label { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
+.match-options select { padding: 4px 5px; }
+.match-options .scratch-option { width: 100%; color: #cbd9d9; }
+.scratch-option input { margin: 0 2px 0 0; accent-color: var(--gold); }
+.tray-ball.target-ball { outline: 1px solid var(--gold); outline-offset: 1px; }
+.call-controls, .next-rack { grid-column: 1 / -1; justify-self: start; pointer-events: auto; }
+.call-controls > button, .next-rack { font-size: 12px; padding: 5px 9px; }
+.pocket-picker {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+  margin-top: 5px; padding: 6px; border: 1px solid var(--gold); border-radius: 7px;
+  background: #1b3d31ed; box-shadow: 0 3px 6px #0008;
+}
+.pocket-picker button { min-width: 34px; height: 30px; border-radius: 50%; background: #101f21; font-size: 11px; }
+.pocket-picker button[aria-pressed="true"] { color: #171d1f; background: var(--gold); }
+.spin::before { content: ''; position: absolute; inset: 7.5%; border-radius: 50%; border: 1px dashed #77694c8a; pointer-events: none; }

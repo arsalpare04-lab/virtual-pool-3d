@@ -1,4 +1,5 @@
 export const width = 2.54;
+export const headString = -width / 4;
 export const depth = 1.27;
 export const radius = .028575;
 export const step = 1 / 240;
@@ -17,3 +18,5 @@ export const pocketJaws = [-1, 1].flatMap(zSign => {
     }),
   ];
 });
+
+export const pocketNames = ['Head left', 'Head right', 'Side left', 'Side right', 'Foot left', 'Foot right'] as const;

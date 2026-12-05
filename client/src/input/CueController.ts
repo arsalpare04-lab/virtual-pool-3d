@@ -1,5 +1,5 @@
 import type { Aim } from '../../../shared/protocol/SocketEvents.js';
-import { depth, radius, width } from '../../../shared/physics/TableConfig.js';
+import { depth, headString, radius, width } from '../../../shared/physics/TableConfig.js';
 import type { Shot } from '../../../shared/physics/BilliardPhysics.js';
 import { element } from '../ui/HUD.js';
 import type { SceneManager } from '../graphics/SceneManager.js';
@@ -17,6 +17,7 @@ export class CueController {
   constructor(private scene: SceneManager, private hooks: {
     allowed: () => boolean;
     placing: () => boolean;
+    behindHeadString: () => boolean;
     place: (x: number, z: number) => void;
     shoot: (shot: Shot) => void;
     unlock: () => void;
@@ -112,7 +113,8 @@ export class CueController {
       const distance = precision ? .015 : .045;
       if (direction === 'center') { this.hooks.place(point.x, point.z); return; }
       if (direction === 'left' || direction === 'right') {
-        point.x = Math.max(radius - width / 2, Math.min(width / 2 - radius, point.x + (direction === 'left' ? -distance : distance)));
+        const limit = this.hooks.behindHeadString() ? headString : width / 2 - radius;
+        point.x = Math.max(radius - width / 2, Math.min(limit, point.x + (direction === 'left' ? -distance : distance)));
       }
       if (direction === 'up' || direction === 'down') {
         point.z = Math.max(radius - depth / 2, Math.min(depth / 2 - radius, point.z + (direction === 'up' ? -distance : distance)));

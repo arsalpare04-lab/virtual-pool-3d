@@ -1,3 +1,4 @@
+import { defaultMatch, type MatchOptions } from '../../../shared/rules/MatchOptions.js';
 import { Capacitor } from '@capacitor/core';
 import { io, type Socket } from 'socket.io-client';
 import type { Aim, ClientEvents, RoomState, ServerEvents } from '../../../shared/protocol/SocketEvents.js';
@@ -74,14 +75,14 @@ export class NetworkClient {
     return false;
   }
 
-  enter(code?: string) {
+  enter(code?: string, options: MatchOptions = defaultMatch) {
     if (this.pending) return;
     const request = () => {
       const result = (error: Error | null, reply: { ok: boolean; error?: string }) => {
         if (error || !reply.ok) this.hooks.error(error ? 'Room service timed out' : (reply.error ?? 'Room unavailable'));
       };
       if (code) this.socket.timeout(4000).emit('join_room', code, result);
-      else this.socket.timeout(4000).emit('create_room', result);
+      else this.socket.timeout(4000).emit('create_match', options, result);
     };
     if (this.socket.connected) request();
     else { this.pending = request; this.socket.connect(); }
@@ -100,6 +101,13 @@ export class NetworkClient {
     if (!this.socket.connected || now - this.lastAim < 50) return;
     this.lastAim = now;
     this.socket.volatile.emit('aim_update', aim);
+  }
+
+  nextRack(rack: number) {
+    if (!this.socket.connected) return;
+    this.socket.timeout(4000).emit('next_rack', rack, (error, reply) => {
+      if (error || !reply.ok) this.hooks.error(error ? 'Next rack request timed out' : (reply.error ?? 'Next rack unavailable'));
+    });
   }
 
   shot(shot: Shot) {

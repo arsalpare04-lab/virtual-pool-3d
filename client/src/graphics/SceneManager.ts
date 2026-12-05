@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Frame } from '../../../shared/physics/BilliardPhysics.js';
-import { depth, radius, width } from '../../../shared/physics/TableConfig.js';
+import { depth, headString, pockets, radius, width } from '../../../shared/physics/TableConfig.js';
 import type { Aim } from '../../../shared/protocol/SocketEvents.js';
 import { BallMesh } from './BallMesh.js';
 import { TableMesh } from './TableMesh.js';
@@ -21,6 +21,8 @@ export class SceneManager {
   guide: Guide = 'Long';
   showCue = true;
   moving = false;
+  showKitchen = false;
+  calledPocket: number | undefined;
   placementPoint: { x: number; z: number } | undefined;
   private lost = false;
   private ray = new T.Raycaster();
@@ -28,12 +30,14 @@ export class SceneManager {
   private lines = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ color: 0xf5ffe9, transparent: true, opacity: .88, side: T.DoubleSide }));
   private placementMarker = new T.Mesh(new T.RingGeometry(radius, radius + .006, 40), new T.MeshBasicMaterial({ color: 0xffdea0, side: T.DoubleSide }));
   private ghost = new T.Mesh(new T.RingGeometry(radius - .0015, radius, 42), new T.MeshBasicMaterial({ color: 0xe6fbf4, transparent: true, opacity: .8, side: T.DoubleSide }));
+  private callMarker = new T.Mesh(new T.RingGeometry(.074, .084, 40), new T.MeshBasicMaterial({ color: 0xffda8b, side: T.DoubleSide }));
+  private kitchenLine = new T.Mesh(new T.PlaneGeometry(.008, depth - .045), new T.MeshBasicMaterial({ color: 0xffd28b, transparent: true, opacity: .85, side: T.DoubleSide }));
   private focus = new T.Vector3();
   private environment?: T.WebGLRenderTarget;
   private guideKey = '';
 
   constructor(readonly host: HTMLElement, onContext: (lost: boolean) => void) {
-    this.renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer = new T.WebGLRenderer({ antialias: true, alpha: false, failIfMajorPerformanceCaveat: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFShadowMap;
@@ -51,8 +55,7 @@ export class SceneManager {
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = host;
       if (!w || !h) return;
-      this.camera.camera.aspect = w / h;
-      this.camera.camera.updateProjectionMatrix();
+      this.camera.resize(w, h);
       this.renderer.setSize(w, h);
     };
     new ResizeObserver(resize).observe(host);
@@ -71,9 +74,14 @@ export class SceneManager {
       light.shadow.normalBias = .006;
       this.scene.add(light, light.target);
     }
-    this.scene.add(new PoolHall(), this.table, ...this.balls, this.cue, this.lines, this.ghost, this.placementMarker);
+    this.scene.add(new PoolHall(), this.table, ...this.balls, this.cue, this.lines, this.ghost, this.placementMarker, this.callMarker, this.kitchenLine);
     this.placementMarker.rotation.x = -Math.PI / 2;
     this.placementMarker.visible = false;
+    this.callMarker.rotation.x = -Math.PI / 2;
+    this.callMarker.visible = false;
+    this.kitchenLine.rotation.x = -Math.PI / 2;
+    this.kitchenLine.position.set(headString, .004, 0);
+    this.kitchenLine.visible = false;
     this.ghost.rotation.x = -Math.PI / 2;
   }
 
@@ -119,6 +127,10 @@ export class SceneManager {
     if (this.cue.visible && this.guide !== 'Off') this.updateGuide(cue.position);
     this.placementMarker.visible = this.placementPoint !== undefined;
     if (this.placementPoint) this.placementMarker.position.set(this.placementPoint.x, .006, this.placementPoint.z);
+    const pocket = this.calledPocket === undefined ? undefined : pockets[this.calledPocket];
+    this.callMarker.visible = !!pocket;
+    if (pocket) this.callMarker.position.set(pocket.x, .028, pocket.z);
+    this.kitchenLine.visible = this.showKitchen;
     this.camera.placement = !!this.placementPoint;
     this.camera.update(cue.position, this.aim.aimAngle, this.moving, this.focus, delta);
     this.renderer.render(this.scene, this.camera.camera);

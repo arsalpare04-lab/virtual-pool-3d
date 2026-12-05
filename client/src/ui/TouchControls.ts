@@ -9,16 +9,16 @@ export function bindTableControls(scene: SceneManager, camera: CameraController,
   const toggle = element('camera-toggle');
   let lastView: View = 'pov';
   function view(next: View) {
-    if (next !== 'overhead') lastView = next;
+    const overhead = next === 'overhead' || next === 'overhead2d';
+    if (!overhead) lastView = next;
     camera.view = next;
     select.value = next;
-    const overhead = next === 'overhead';
     toggle.setAttribute('aria-pressed', String(overhead));
     toggle.setAttribute('aria-label', overhead ? 'Return to cue camera' : 'Overhead camera');
     toggle.title = overhead ? 'Return to cue camera' : 'Overhead camera';
   }
   select.addEventListener('change', () => view(select.value as View));
-  toggle.addEventListener('click', () => view(camera.view === 'overhead' ? lastView : 'overhead'));
+  toggle.addEventListener('click', () => view(toggle.getAttribute('aria-pressed') === 'true' ? lastView : 'overhead2d'));
   element('sound').addEventListener('click', () => {
     audio.muted = !audio.muted;
     element('sound').setAttribute('aria-pressed', String(audio.muted));

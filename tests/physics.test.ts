@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BilliardPhysics } from '../shared/physics/BilliardPhysics.js';
-import { depth, maxSimulationSeconds, radius, step } from '../shared/physics/TableConfig.js';
+import { depth, maxSimulationSeconds, pocketNames, radius, step } from '../shared/physics/TableConfig.js';
 
 const shot = { aimAngle: 0, power: 1, elevation: 0, spinOffset: { x: 0, y: 0 } };
 
@@ -26,6 +26,7 @@ describe('BilliardPhysics', () => {
   it('rejects invalid shots and prevents overlapping or off-table placement', () => {
     const game = new BilliardPhysics();
     expect(game.shoot({ ...shot, power: NaN })).toBe(false);
+    expect(game.shoot({ ...shot, calledPocket: 6 })).toBe(false);
     expect(game.shoot({ ...shot, spinOffset: { x: 1, y: 1 } })).toBe(false);
     expect(game.place(.52, 0)).toBe(false);
     expect(game.place(-.6, Infinity)).toBe(false);
@@ -40,6 +41,7 @@ describe('BilliardPhysics', () => {
     game.shoot({ ...shot, aimAngle: Math.PI / 2, power: .42 });
     finish(game);
     expect(game.report.pocketed).toContain(0);
+    expect(pocketNames[game.report.pocketByBall[0]!]).toBe('Side right');
     expect(game.frame()[0]).toBe(32767);
     expect(game.place(-.6, 0)).toBe(true);
     expect(game.frame()[0]).toBe(-6000);

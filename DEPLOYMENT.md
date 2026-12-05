@@ -36,4 +36,4 @@ With Docker installed, run:
 docker build -t virtual-pool-3d . && docker run --rm -p 3000:3000 virtual-pool-3d
 ```
 
-If the build machine uses a custom certificate authority for HTTPS package downloads, pass its trusted CA file with `docker build --secret id=registry_ca,src=/path/to/ca.pem -t virtual-pool-3d .`.
+The Dockerfile does not use a build secret mount, for Railway compatibility. If the build machine uses a custom certificate authority for HTTPS package downloads, provide it another way, for example by setting `NODE_EXTRA_CA_CERTS`.

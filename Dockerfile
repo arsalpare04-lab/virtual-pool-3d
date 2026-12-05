@@ -4,10 +4,7 @@ COPY package.json package-lock.json ./
 COPY client/package.json client/package.json
 COPY server/package.json server/package.json
 COPY shared/package.json shared/package.json
-RUN --mount=type=secret,id=registry_ca \
-    if [ -f /run/secrets/registry_ca ]; then \
-      export NODE_EXTRA_CA_CERTS=/run/secrets/registry_ca; \
-    fi && npm ci
+RUN npm ci
 COPY . .
 RUN npm run build && npm prune --omit=dev --offline
 

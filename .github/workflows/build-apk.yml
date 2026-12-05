@@ -12,19 +12,23 @@ permissions:
 
 jobs:
   assemble-debug:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-java@v4
+      - name: Ensure Android SDK Platform 34 and Build Tools
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-34/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/34.0.0/aapt2" ]; then
+            export JAVA_HOME="${JAVA_HOME_21_X64:-$JAVA_HOME}"
+            sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          fi
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -34,7 +38,9 @@ jobs:
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
+      - name: Verify debug signature
+        run: '"$ANDROID_HOME/build-tools/34.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@v6
         with:
           name: virtual-pool-3d-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk

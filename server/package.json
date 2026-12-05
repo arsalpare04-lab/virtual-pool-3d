@@ -1,0 +1,1 @@
+{"name":"@pool/server","type":"module","private":true,"dependencies":{"express":"^5.3.0","socket.io":"^4.8.4"},"devDependencies":{"@types/express":"^5.0.6"}}
